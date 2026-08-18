@@ -1,0 +1,44 @@
+# HHG Goa 2026 Task 2 — requirements.txt
+# Install: pip install -r requirements.txt
+
+# Web framework
+fastapi
+uvicorn[standard]
+python-multipart
+python-dotenv
+
+# HTTP client (STT API calls, LLM calls)
+httpx
+
+# Data validation (harness I/O models)
+pydantic>=2.0
+
+# Vector store + local embeddings (reused from Odysseus)
+# Full chromadb package required for PersistentClient (local file-based storage).
+# chromadb-client is a lightweight HTTP-only stub and does NOT include PersistentClient.
+chromadb
+fastembed
+
+# Numeric / ML
+numpy
+
+# Multi-strategy chunking: sentence tokenizer
+nltk
+
+# Dataset loading
+datasets
+huggingface_hub
+
+# Testing
+pytest
+pytest-asyncio
+
+# Local speech-to-text (used when HHG_STT_PROVIDER=local in .env)
+faster-whisper
+
+# Optional: GPU acceleration for faster-whisper
+# torch   # adds ~2GB; only needed for CUDA whisper
+
+# Optional: Markdown / PDF document parsing (if adding non-MSMARCO docs)
+# pypdf
+# beautifulsoup4

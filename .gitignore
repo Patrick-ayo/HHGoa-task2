@@ -1,0 +1,23 @@
+# Python bytecode and cache
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Environments
+.env
+.venv/
+venv/
+env/
+
+# Vector DB & Embeddings data cache
+data/
+*.parquet
+
+# Logs & temp files
+pip_install_log.txt
+*.log
+
+# OS generated files
+.DS_Store
+Thumbs.db
