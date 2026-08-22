@@ -25,6 +25,10 @@ RUN python -c "import nltk; nltk.download('punkt', quiet=True); nltk.download('p
 # Copy application source code and pre-ingested vector database (44,650 chunks)
 COPY . .
 
+# Copy pre-ingested database into a dedicated seed location inside the image
+# (Ensures persistent volume mounts over data/chroma can be seeded on first mount)
+RUN mkdir -p /app/data_seed && cp -r /app/data/chroma /app/data_seed/chroma
+
 # Expose port (Render overrides $PORT at runtime)
 EXPOSE 8000
 

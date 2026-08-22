@@ -60,7 +60,7 @@ print("  RESULT: PASS")
 
 # 3. Test POST /ask (Text RAG)
 print("\n--- 3. Testing POST /ask (Text Query RAG) ---")
-payload = json.dumps({"query": "What is deep learning?", "k": 5}).encode("utf-8")
+payload = json.dumps({"query": "who discovered penicillin?", "k": 5}).encode("utf-8")
 req = urllib.request.Request(f"{BASE_URL}/ask", data=payload, headers={"Content-Type": "application/json"})
 with urllib.request.urlopen(req) as r:
     ask_data = json.loads(r.read().decode("utf-8"))
