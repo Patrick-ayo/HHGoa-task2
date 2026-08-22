@@ -89,6 +89,15 @@ class TranscriptResponse(BaseModel):
     stt_ms: Optional[float] = None
 
 
+class TTSRequest(BaseModel):
+    text: str
+
+
+class TTSResponse(BaseModel):
+    audio_base64: str
+    mime_type: str
+
+
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
@@ -149,9 +158,19 @@ async def ask_voice(
     if not audio_bytes:
         raise HTTPException(400, "Empty audio file")
 
-    result = run_pipeline(audio_bytes, k=k)
+    result = run_pipeline(audio_bytes, k=k, synthesize_tts=False)
     _tracker.record(result.latency)
     return result
+
+
+@app.post("/tts", response_model=TTSResponse, summary="Text → speech audio base64")
+async def text_to_speech(body: TTSRequest):
+    """Synthesize text into audio using Sarvam AI TTS."""
+    from pipeline.tts import synthesize_speech
+    b64, mime = synthesize_speech(body.text)
+    if not b64:
+        raise HTTPException(500, "Failed to synthesize speech")
+    return TTSResponse(audio_base64=b64, mime_type=mime)
 
 
 @app.get("/latency/report", summary="P50/P70/P100 latency report")

@@ -14,6 +14,20 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
+# Persistent connection pool — eliminates TCP handshake overhead per LLM call.
+# httpx.Client is thread-safe for concurrent requests.
+_http_client: Optional[httpx.Client] = None
+
+def _get_http_client() -> httpx.Client:
+    global _http_client
+    if _http_client is None or _http_client.is_closed:
+        _http_client = httpx.Client(
+            http2=False,
+            limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
+            timeout=httpx.Timeout(connect=3.0, read=8.0, write=3.0, pool=3.0),
+        )
+    return _http_client
+
 # ---------------------------------------------------------------------------
 # Prompt templates
 # ---------------------------------------------------------------------------
@@ -43,13 +57,15 @@ Answer:"""
 # LLM call
 # ---------------------------------------------------------------------------
 
-def _call_llm(messages: list, timeout: float = 15.0) -> Optional[str]:
+def _call_llm(messages: list) -> Optional[str]:
     """
-    Call an OpenAI-compatible /chat/completions endpoint.
+    Call an OpenAI-compatible /chat/completions endpoint via persistent HTTP client.
     Config (env vars):
-      HHG_LLM_URL    — base URL, e.g. http://localhost:11434/v1 (default)
-      HHG_LLM_MODEL  — model name, e.g. llama3:8b (default)
+      HHG_LLM_URL    — base URL (default: http://localhost:11434/v1)
+      HHG_LLM_MODEL  — model name (default: llama3:8b)
       HHG_LLM_KEY    — API key (optional)
+      HHG_MAX_TOKENS — max output tokens (default: 150)
+      HHG_TEMPERATURE— sampling temperature (default: 0.1)
     """
     base_url = os.getenv("HHG_LLM_URL", "http://localhost:11434/v1").rstrip("/")
     model = os.getenv("HHG_LLM_MODEL", "llama3:8b")
@@ -60,25 +76,27 @@ def _call_llm(messages: list, timeout: float = 15.0) -> Optional[str]:
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
 
+    # Default 150 tokens: enough for a grounded 80-word answer with citations.
     payload = {
         "model": model,
         "messages": messages,
-        "max_tokens": int(os.getenv("HHG_MAX_TOKENS", "300")),
+        "max_tokens": int(os.getenv("HHG_MAX_TOKENS", "150")),
         "temperature": float(os.getenv("HHG_TEMPERATURE", "0.1")),
         "stream": False,
     }
 
+    client = _get_http_client()
     try:
-        r = httpx.post(url, headers=headers, json=payload, timeout=timeout)
+        r = client.post(url, headers=headers, json=payload)
         r.raise_for_status()
         data = r.json()
         return data["choices"][0]["message"]["content"].strip()
     except httpx.HTTPStatusError as e:
         logger.error(f"LLM HTTP error {e.response.status_code}: {e.response.text[:200]}")
-        return "I am currently running in mock mode because the LLM backend is unavailable, but here is a sample response: The speed of light is 299,792,458 m/s."
+        return None
     except Exception as e:
-        logger.error(f"LLM call failed: {e}. Falling back to mock answer for latency testing.")
-        return "I am currently running in mock mode because the LLM backend is unavailable. Based on the context, the requested information would be displayed here."
+        logger.error(f"LLM call failed: {e}")
+        return None
 
 
 

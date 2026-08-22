@@ -138,15 +138,21 @@ def _get_topic_centroid() -> Optional[np.ndarray]:
 _OFF_TOPIC_THRESHOLD = float(os.getenv("HHG_OFFTOPIC_THRESHOLD", "0.10"))
 
 
-def _check_offtopic(query: str) -> Optional[GuardrailResult]:
+def _check_offtopic(query: str, pre_vec=None) -> Optional[GuardrailResult]:
+    """Off-topic detection. Accepts pre-computed query vector to avoid redundant encode."""
     centroid = _get_topic_centroid()
     if centroid is None:
         return None  # Skip check if centroid couldn't be built
 
     try:
-        from shared.embeddings import get_embedding_client
-        client = get_embedding_client()
-        vec = client.encode([query], normalize_embeddings=True)[0]
+        if pre_vec is not None:
+            # Reuse pre-computed vector — avoids a second encode call
+            import numpy as np
+            vec = pre_vec
+        else:
+            from shared.embeddings import get_embedding_client
+            client = get_embedding_client()
+            vec = client.encode([query], normalize_embeddings=True)[0]
         sim = float(np.dot(vec, centroid))
         logger.debug(f"Off-topic score for query: {sim:.3f} (threshold={_OFF_TOPIC_THRESHOLD})")
         if sim < _OFF_TOPIC_THRESHOLD:
@@ -204,10 +210,16 @@ def check_groundedness(answer: str, retrieved_chunks: List[str]) -> GuardrailRes
     if any(p in answer.lower() for p in no_answer_phrases):
         return GuardrailResult(passed=True, check="groundedness", score=1.0)
 
-    # 1. Word overlap against all chunks
+    # 1. Word overlap against all chunks (fast, no model needed)
     best_overlap = max(_word_overlap(answer, chunk) for chunk in retrieved_chunks)
 
-    # 2. Embedding similarity (optional, degrades gracefully)
+    # Fast path: if word overlap alone exceeds the threshold, skip the expensive
+    # embedding re-encode of answer + all chunks (saves ~40-70ms per grounded query).
+    if best_overlap >= _GROUNDEDNESS_THRESHOLD:
+        logger.debug(f"Groundedness fast-path: word_overlap={best_overlap:.3f} >= threshold={_GROUNDEDNESS_THRESHOLD}")
+        return GuardrailResult(passed=True, check="groundedness", score=round(best_overlap, 4))
+
+    # 2. Embedding similarity (runs only when word_overlap is below threshold)
     best_embed_sim = 0.0
     try:
         from shared.embeddings import get_embedding_client
@@ -241,13 +253,20 @@ def check_groundedness(answer: str, retrieved_chunks: List[str]) -> GuardrailRes
 # Public input check dispatcher
 # ---------------------------------------------------------------------------
 
-def check_input(query: str) -> GuardrailResult:
+def check_input(query: str, pre_vec=None) -> GuardrailResult:
     """
     Run all input guardrails in order. Returns the first failure, or passed=True.
+    Optional pre_vec: pre-computed query embedding vector; passed to off-topic check
+    to avoid a redundant encode call.
     """
-    for check_fn in [_check_empty, _check_unsafe, _check_offtopic]:
+    for check_fn in [_check_empty, _check_unsafe]:
         result = check_fn(query)
         if result is not None and not result.passed:
             return result
+
+    # Off-topic check: reuse pre_vec if provided
+    result = _check_offtopic(query, pre_vec=pre_vec)
+    if result is not None and not result.passed:
+        return result
 
     return GuardrailResult(passed=True)

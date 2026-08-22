@@ -182,7 +182,7 @@ class VectorRAG:
     # Hybrid search
     # ------------------------------------------------------------------
 
-    def search(self, query: str, k: int = 5, owner: Optional[str] = None) -> List[Dict[str, Any]]:
+    def search(self, query: str, k: int = 5, owner: Optional[str] = None, query_vector=None) -> List[Dict[str, Any]]:
         if not self.healthy:
             return []
         if not query or not isinstance(query, str):
@@ -202,6 +202,8 @@ class VectorRAG:
                 where=where_filter,
                 include=["documents", "metadatas", "distances"],
                 raise_if_all_failed=True,
+                query_embeddings=([query_vector.tolist() if hasattr(query_vector, "tolist") else list(query_vector)]
+                                  if query_vector is not None else None),
             ):
                 for idx in range(len(results["ids"][0])):
                     doc_id = results["ids"][0][idx]

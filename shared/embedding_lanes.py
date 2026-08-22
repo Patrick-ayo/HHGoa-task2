@@ -298,7 +298,14 @@ def query_lanes(
     include: Sequence[str],
     where: Optional[Dict[str, Any]] = None,
     raise_if_all_failed: bool = False,
+    query_embeddings: Optional[List[List[float]]] = None,
 ) -> List[tuple]:
+    """Query all lanes and return (lane, results) pairs.
+
+    query_embeddings: optional pre-computed [[vec]] to skip lane.encode([query]).
+                     Must be a list containing a single vector: [[float, ...]].
+                     When provided, saves one full ONNX forward pass.
+    """
     out: List[tuple] = []
     attempted = 0
     failures: List[str] = []
@@ -311,8 +318,10 @@ def query_lanes(
             n = min(n_results(lane), count)
             if n <= 0:
                 continue
+            # Use pre-computed embeddings if provided, else encode now
+            emb = query_embeddings if query_embeddings is not None else lane.encode([query])
             results = lane.collection.query(
-                query_embeddings=lane.encode([query]),
+                query_embeddings=emb,
                 n_results=n,
                 where=where,
                 include=list(include),

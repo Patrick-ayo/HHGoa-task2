@@ -21,3 +21,9 @@ pip_install_log.txt
 # OS generated files
 .DS_Store
 Thumbs.db
+
+# Test audio and benchmark output artifacts
+*.wav
+*.json
+!payload.json
+

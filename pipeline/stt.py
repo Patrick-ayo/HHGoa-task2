@@ -31,38 +31,71 @@ STT_MAX_AUDIO_BYTES = 25 * 1024 * 1024  # 25 MB
 
 def _transcribe_sarvam(audio_bytes: bytes, language: str = "unknown") -> Optional[str]:
     """
-    Sarvam AI speech-to-text-translate.
-    Translates Indian language audio to English text for RAG queries.
+    Sarvam AI speech-to-text transcription.
+
+    Uses /speech-to-text (saarika:v2.5) for English/unknown audio — this is
+    the *transcription* endpoint and accurately preserves English words.
+    Falls back to /speech-to-text-translate (saaras:v3) if the primary call
+    fails, which is better suited for Indian-language -> English translation.
     """
     api_key = os.getenv("SARVAM_API_KEY", "")
     if not api_key:
         logger.error("SARVAM_API_KEY not set — cannot use Sarvam STT")
         return None
 
-    url = "https://api.sarvam.ai/speech-to-text-translate"
     headers = {"api-subscription-key": api_key}
 
-    # Sarvam expects WAV/PCM; we accept webm/ogg from browser and pass as-is
-    # (API handles common codecs). File must be named with extension.
-    files = {"file": ("audio.webm", io.BytesIO(audio_bytes), "audio/webm")}
-    data = {
-        "model": "saaras:v3",
-        # no with_timestamps or language_code for translate endpoint by default, it auto-detects
-    }
+    # Detect format and set correct filename+MIME so Sarvam infers codec correctly.
+    ext = _detect_audio_ext(audio_bytes)
+    mime_map = {".wav": "audio/wav", ".mp3": "audio/mpeg",
+                ".ogg": "audio/ogg", ".flac": "audio/flac", ".webm": "audio/webm"}
+    mime = mime_map.get(ext, "audio/wav")
+    filename = f"audio{ext}"
 
+    # ---- Primary: /speech-to-text (transcription, not translation) ----
+    # saarika:v2.5 accurately transcribes English; language_code en-IN is
+    # the required value for English audio on the Sarvam API.
     try:
-        r = httpx.post(url, headers=headers, files=files, data=data, timeout=30)
+        url_transcribe = "https://api.sarvam.ai/speech-to-text"
+        files = {"file": (filename, io.BytesIO(audio_bytes), mime)}
+        data = {"model": "saarika:v2.5", "language_code": "en-IN"}
+        r = httpx.post(url_transcribe, headers=headers, files=files, data=data, timeout=30)
         r.raise_for_status()
         result = r.json()
-        # translate endpoint often returns {"transcript": "..."}
         text = result.get("transcript", "") or result.get("text", "")
-        logger.info(f"Sarvam STT: {len(text)} chars")
-        return text.strip() or None
+        text = text.strip()
+        if text:
+            logger.info(f"Sarvam STT (transcribe) -> {len(text)} chars: {repr(text[:80])}")
+            return text
+        logger.warning("Sarvam /speech-to-text returned empty transcript, trying translate endpoint")
     except httpx.HTTPStatusError as e:
-        logger.error(f"Sarvam STT HTTP error {e.response.status_code}: {e.response.text[:300]}")
+        logger.warning(
+            f"Sarvam /speech-to-text HTTP {e.response.status_code}: {e.response.text[:200]} "
+            f"— falling back to translate endpoint"
+        )
+    except Exception as e:
+        logger.warning(f"Sarvam /speech-to-text failed ({e}) — falling back to translate endpoint")
+
+    # ---- Fallback: /speech-to-text-translate (saaras:v3) ----
+    # Better for Indian-language audio that needs translation to English.
+    try:
+        url_translate = "https://api.sarvam.ai/speech-to-text-translate"
+        files = {"file": (filename, io.BytesIO(audio_bytes), mime)}
+        data = {"model": "saaras:v3"}
+        r = httpx.post(url_translate, headers=headers, files=files, data=data, timeout=30)
+        r.raise_for_status()
+        result = r.json()
+        text = (result.get("transcript", "") or result.get("text", "")).strip()
+        if text:
+            logger.info(f"Sarvam STT (translate fallback) -> {len(text)} chars: {repr(text[:80])}")
+            return text
+        logger.error("Sarvam STT translate fallback also returned empty transcript")
+        return None
+    except httpx.HTTPStatusError as e:
+        logger.error(f"Sarvam STT translate fallback HTTP {e.response.status_code}: {e.response.text[:300]}")
         return None
     except Exception as e:
-        logger.error(f"Sarvam STT failed: {e}", exc_info=True)
+        logger.error(f"Sarvam STT translate fallback failed: {e}", exc_info=True)
         return None
 
 
@@ -238,7 +271,7 @@ def get_provider_info() -> dict:
     provider = os.getenv("HHG_STT_PROVIDER", "sarvam").strip().lower()
     if "sarvam" in provider:
         has_key = bool(os.getenv("SARVAM_API_KEY")) and os.getenv("SARVAM_API_KEY") != "your_sarvam_api_key_here"
-        model_name = "saaras:v3"
+        model_name = "saarika:v2.5"  # transcription endpoint; saaras:v3 is fallback for translation
     elif provider in ("elevenlabs", "eleven_labs"):
         has_key = bool(os.getenv("ELEVENLABS_API_KEY")) and os.getenv("ELEVENLABS_API_KEY") != "your_elevenlabs_api_key_here"
         model_name = os.getenv("ELEVENLABS_STT_MODEL", "scribe_v1")

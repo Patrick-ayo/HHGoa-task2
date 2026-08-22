@@ -53,22 +53,77 @@ def load_msmarco_xi(
         "telugu": "tel", "tel": "tel",
         "urdu": "urd", "urd": "urd"
     }
-    lang_code = lang_map.get(lang.lower().strip(), "eng")
+    lang_clean = lang.lower().strip()
+    is_english = lang_clean in ("english", "eng", "ms_marco")
     
-    # MSMARCO-XI schema: train/hintrain.parquet, validation/hinval.parquet
     suffix = "train" if split == "train" else "val"
-    filename = f"{lang_code}{suffix}.parquet"
-    if lang_code == "eng":
-        # English is sometimes just ms_marco or english, fallback to default train if eng doesn't exist
-        # For this dataset, English might just be the default 'ai4bharat/MSMARCO-XI' without specific language code.
-        # But wait, ai4bharat/MSMARCO-XI only contains Indian languages translated from English MSMARCO. 
-        # If english is requested, we use hindi as fallback for the task demo, since this is a translation dataset.
-        if lang.lower().strip() in ("english", "eng", "ms_marco"):
-            logger.warning("ai4bharat/MSMARCO-XI contains Indian language translations. Falling back to Hindi (hin) for English request to ensure data is found.")
-            lang_code = "hin"
-            filename = f"{lang_code}{suffix}.parquet"
-            
+    if is_english:
+        lang_code = "hin"  # MSMARCO-XI stores English passages alongside Indic translations in parquet files like hinval.parquet
+        filename = f"{lang_code}{suffix}.parquet"
+    else:
+        lang_code = lang_map.get(lang_clean, "hin")
+        filename = f"{lang_code}{suffix}.parquet"
+
+    local_path = os.path.join("data", filename)
+    if os.path.exists(local_path):
+        logger.info(f"Loading from local parquet file: {local_path}")
+        import pyarrow.parquet as pq
+        pf = pq.ParquetFile(local_path)
+        count = 0
+        for batch in pf.iter_batches(batch_size=200):
+            if limit and count >= limit:
+                break
+            examples = batch.to_pylist()
+            for example in examples:
+                if limit and count >= limit:
+                    break
+                passages = example.get("passages", {})
+                query_str = (example.get("Eng_Query") if is_english else None) or example.get("query") or example.get("English_query") or ""
+                
+                passage_texts, passage_ids, is_selected = [], [], []
+                if isinstance(passages, dict):
+                    if is_english:
+                        passage_texts = passages.get("English_passages") or passages.get("passage_text") or passages.get("Translated_passages", [])
+                    else:
+                        passage_texts = passages.get("Translated_passages") or passages.get("English_passages") or passages.get("passage_text", [])
+                    
+                    passage_texts = passage_texts if passage_texts is not None else []
+                    passage_ids = passages.get("passage_id", []) or []
+                    is_selected = passages.get("is_selected", []) or []
+                elif isinstance(passages, list):
+                    for p in passages:
+                        if isinstance(p, dict):
+                            if is_english:
+                                p_text = p.get("English_passages") or p.get("passage_text") or p.get("Translated_passages", "")
+                            else:
+                                p_text = p.get("Translated_passages") or p.get("English_passages") or p.get("passage_text", "")
+                            passage_texts.append(p_text)
+                            passage_ids.append(p.get("passage_id", ""))
+                            is_selected.append(p.get("is_selected", 0))
+
+                for p_idx, p_text in enumerate(passage_texts or []):
+                    p_id = passage_ids[p_idx] if passage_ids and p_idx < len(passage_ids) else None
+                    p_text = str(p_text) if p_text is not None else ""
+                    p_id = str(p_id) if p_id is not None else str(p_idx)
+                    
+                    if not p_text.strip():
+                        continue
+                    count += 1
+                    yield {
+                        "query_id": str(example.get("query_id", "")),
+                        "query": str(query_str),
+                        "passage_id": str(p_id),
+                        "passage": p_text,
+                        "text": p_text,          # alias used by retriever sources dict
+                        "lang": lang,            # label only
+                        "is_selected": (is_selected[p_idx] if p_idx < len(is_selected) else 0),
+                    }
+                    if limit and count >= limit:
+                        break
+        return
+
     url = f"https://huggingface.co/datasets/ai4bharat/MSMARCO-XI/resolve/main/{split}/{filename}"
+    logger.info(f"Using remote parquet URL: {url}")
     
     # Load just the specific parquet file in streaming mode
     dataset = load_dataset(
@@ -84,13 +139,17 @@ def load_msmarco_xi(
             break
 
         passages = example.get("passages", {})
+        query_str = (example.get("English_query") if is_english else None) or example.get("query", "")
         
         # Handle both 'dict of lists' (default Hugging Face) and 'list of dicts' (raw parquet)
         passage_texts, passage_ids, is_selected = [], [], []
         if hasattr(passages, "get") and callable(passages.get):
             # It's a dict-like (struct of lists)
-            # Try Translated_passages first (for Hindi), then English_passages, then fallback to standard passage_text
-            passage_texts = passages.get("Translated_passages") or passages.get("English_passages") or passages.get("passage_text", [])
+            if is_english:
+                passage_texts = passages.get("English_passages") or passages.get("passage_text") or passages.get("Translated_passages", [])
+            else:
+                passage_texts = passages.get("Translated_passages") or passages.get("English_passages") or passages.get("passage_text", [])
+            
             passage_texts = passage_texts if passage_texts is not None else []
             passage_ids = passages.get("passage_id", [])
             passage_ids = passage_ids if passage_ids is not None else []
@@ -101,13 +160,15 @@ def load_msmarco_xi(
             try:
                 for p in passages:
                     if hasattr(p, "get") and callable(p.get):
-                        p_text = p.get("Translated_passages") or p.get("English_passages") or p.get("passage_text", "")
+                        if is_english:
+                            p_text = p.get("English_passages") or p.get("passage_text") or p.get("Translated_passages", "")
+                        else:
+                            p_text = p.get("Translated_passages") or p.get("English_passages") or p.get("passage_text", "")
                         passage_texts.append(p_text)
                         passage_ids.append(p.get("passage_id", ""))
                         is_selected.append(p.get("is_selected", 0))
             except TypeError:
                 logger.warning(f"Unexpected type for passages: {type(passages)}")
-
 
         for p_idx, p_text in enumerate(passage_texts or []):
             # Safe access to IDs if they exist
@@ -119,17 +180,18 @@ def load_msmarco_xi(
             
             if not p_text.strip():
                 continue
+            count += 1
             yield {
                 "query_id": str(example.get("query_id", "")),
-                "query": example.get("query", ""),
+                "query": str(query_str),
                 "passage_id": str(p_id),
                 "passage": p_text,
                 "text": p_text,          # alias used by retriever sources dict
                 "lang": lang,            # label only
                 "is_selected": (is_selected[p_idx] if p_idx < len(is_selected) else 0),
             }
-
-        count += 1
+            if limit and count >= limit:
+                break
 
 
 def ingest_msmarco_xi(
