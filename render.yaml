@@ -1,0 +1,27 @@
+# Render Blueprint deployment configuration
+services:
+  - type: web
+    name: hhg-voice-rag
+    env: docker
+    dockerfilePath: Dockerfile
+    plan: starter
+    region: singapore
+    envVars:
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: HHG_LLM_URL
+        value: https://api.groq.com/openai/v1
+      - key: HHG_LLM_MODEL
+        value: openai/gpt-oss-20b
+      - key: HHG_LLM_KEY
+        sync: false
+      - key: HHG_STT_PROVIDER
+        value: sarvam
+      - key: HHG_COLLECTION
+        value: hhg_rag
+      - key: HHG_CHROMA_DIR
+        value: data/chroma
+      - key: HHG_OFFTOPIC_THRESHOLD
+        value: "0.10"
+      - key: HHG_GROUNDEDNESS_THRESHOLD
+        value: "0.08"

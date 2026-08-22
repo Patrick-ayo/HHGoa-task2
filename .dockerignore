@@ -1,0 +1,35 @@
+# .dockerignore for HHGoa-task2 Render Deployment
+
+# Git & environment
+.git
+.gitignore
+.env
+.venv/
+venv/
+env/
+
+# Python cache & bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Large raw dataset files (keep data/chroma and data/fastembed_cache!)
+*.parquet
+data/*.parquet
+
+# Benchmark JSONs & temporary test audio
+*.json
+!payload.json
+*.wav
+*.log
+
+# Diagnostics & temporary scripts
+probe_*.py
+diag_*.py
+test_live_voice.py
+verify_voice_rag.py
+
+# OS metadata
+.DS_Store
+Thumbs.db
