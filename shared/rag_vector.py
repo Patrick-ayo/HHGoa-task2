@@ -138,11 +138,13 @@ class VectorRAG:
                 existing_ids = set()
 
             new_texts, new_metas, new_ids = [], [], []
+            seen_in_batch = set()
             for (text, meta), doc_id in zip(valid, all_ids):
-                if doc_id not in existing_ids:
+                if doc_id not in existing_ids and doc_id not in seen_in_batch:
                     new_texts.append(text)
                     new_metas.append(meta)
                     new_ids.append(doc_id)
+                    seen_in_batch.add(doc_id)
 
             if new_texts:
                 attempted_new = True

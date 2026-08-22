@@ -31,32 +31,30 @@ STT_MAX_AUDIO_BYTES = 25 * 1024 * 1024  # 25 MB
 
 def _transcribe_sarvam(audio_bytes: bytes, language: str = "unknown") -> Optional[str]:
     """
-    Sarvam AI saarika:v2 speech-to-text.
-    API: POST https://api.sarvam.ai/speech-to-text
-    Docs: https://docs.sarvam.ai/api-reference-docs/endpoints/speech-to-text
+    Sarvam AI speech-to-text-translate.
+    Translates Indian language audio to English text for RAG queries.
     """
     api_key = os.getenv("SARVAM_API_KEY", "")
     if not api_key:
         logger.error("SARVAM_API_KEY not set — cannot use Sarvam STT")
         return None
 
-    url = "https://api.sarvam.ai/speech-to-text"
+    url = "https://api.sarvam.ai/speech-to-text-translate"
     headers = {"api-subscription-key": api_key}
 
     # Sarvam expects WAV/PCM; we accept webm/ogg from browser and pass as-is
     # (API handles common codecs). File must be named with extension.
     files = {"file": ("audio.webm", io.BytesIO(audio_bytes), "audio/webm")}
     data = {
-        "model": "saarika:v2",
-        "with_timestamps": "false",
+        "model": "saaras:v3",
+        # no with_timestamps or language_code for translate endpoint by default, it auto-detects
     }
-    if language and language not in ("", "unknown", "auto"):
-        data["language_code"] = language  # e.g. "en-IN", "hi-IN"
 
     try:
         r = httpx.post(url, headers=headers, files=files, data=data, timeout=30)
         r.raise_for_status()
         result = r.json()
+        # translate endpoint often returns {"transcript": "..."}
         text = result.get("transcript", "") or result.get("text", "")
         logger.info(f"Sarvam STT: {len(text)} chars")
         return text.strip() or None
@@ -159,6 +157,41 @@ def _transcribe_endpoint(audio_bytes: bytes, endpoint_url: str, model: str, lang
         return None
 
 
+def _transcribe_elevenlabs(audio_bytes: bytes, language: str = "") -> Optional[str]:
+    """
+    ElevenLabs Speech-to-Text (Scribe API).
+    API: POST https://api.elevenlabs.io/v1/speech-to-text
+    """
+    api_key = os.getenv("ELEVENLABS_API_KEY", "")
+    if not api_key:
+        logger.error("ELEVENLABS_API_KEY not set — cannot use ElevenLabs STT")
+        return None
+
+    url = "https://api.elevenlabs.io/v1/speech-to-text"
+    headers = {"xi-api-key": api_key}
+
+    ext = _detect_audio_ext(audio_bytes)
+    mime = "audio/wav" if ext == ".wav" else ("audio/mpeg" if ext == ".mp3" else "audio/webm")
+    files = {"file": (f"audio{ext}", io.BytesIO(audio_bytes), mime)}
+    data = {"model_id": os.getenv("ELEVENLABS_STT_MODEL", "scribe_v1")}
+    if language and language not in ("", "unknown", "auto"):
+        data["language_code"] = language
+
+    try:
+        r = httpx.post(url, headers=headers, files=files, data=data, timeout=30)
+        r.raise_for_status()
+        result = r.json()
+        text = result.get("text", "")
+        logger.info(f"ElevenLabs STT: {len(text)} chars")
+        return text.strip() or None
+    except httpx.HTTPStatusError as e:
+        logger.error(f"ElevenLabs STT HTTP error {e.response.status_code}: {e.response.text[:300]}")
+        return None
+    except Exception as e:
+        logger.error(f"ElevenLabs STT failed: {e}", exc_info=True)
+        return None
+
+
 # ---------------------------------------------------------------------------
 # Public interface
 # ---------------------------------------------------------------------------
@@ -168,10 +201,11 @@ def transcribe(audio_bytes: bytes) -> Optional[str]:
     Transcribe audio bytes to text using the configured STT provider.
 
     Config (env vars):
-      HHG_STT_PROVIDER   — "sarvam" | "local" | "endpoint:<url>"  (default: sarvam)
+      HHG_STT_PROVIDER   — "sarvam" | "elevenlabs" | "local" | "endpoint:<url>" (default: sarvam)
       HHG_STT_MODEL      — model size for local whisper (default: base)
       HHG_STT_LANGUAGE   — BCP-47 language code hint (default: auto-detect)
       SARVAM_API_KEY     — required when provider == sarvam
+      ELEVENLABS_API_KEY — required when provider == elevenlabs
     """
     if not audio_bytes:
         return None
@@ -184,6 +218,8 @@ def transcribe(audio_bytes: bytes) -> Optional[str]:
 
     if provider == "sarvam":
         text = _transcribe_sarvam(audio_bytes, language)
+    elif provider in ("elevenlabs", "eleven_labs"):
+        text = _transcribe_elevenlabs(audio_bytes, language)
     elif provider == "local":
         text = _transcribe_local(audio_bytes, model, language)
     elif provider.startswith("endpoint:"):
@@ -199,17 +235,23 @@ def transcribe(audio_bytes: bytes) -> Optional[str]:
 
 
 def get_provider_info() -> dict:
-    provider = os.getenv("HHG_STT_PROVIDER", "sarvam")
+    provider = os.getenv("HHG_STT_PROVIDER", "sarvam").strip().lower()
     if "sarvam" in provider:
         has_key = bool(os.getenv("SARVAM_API_KEY")) and os.getenv("SARVAM_API_KEY") != "your_sarvam_api_key_here"
+        model_name = "saaras:v3"
+    elif provider in ("elevenlabs", "eleven_labs"):
+        has_key = bool(os.getenv("ELEVENLABS_API_KEY")) and os.getenv("ELEVENLABS_API_KEY") != "your_elevenlabs_api_key_here"
+        model_name = os.getenv("ELEVENLABS_STT_MODEL", "scribe_v1")
     elif provider == "local":
         has_key = True  # no API key needed for local whisper
+        model_name = os.getenv("HHG_STT_MODEL", "base")
     else:
         ep_key = os.getenv("ENDPOINT_STT_API_KEY", "")
         has_key = bool(ep_key)  # optional for custom endpoints
+        model_name = os.getenv("HHG_STT_MODEL", "endpoint")
     return {
         "provider": provider,
-        "model": os.getenv("HHG_STT_MODEL", "base"),
+        "model": model_name,
         "language": os.getenv("HHG_STT_LANGUAGE", "auto"),
         "has_api_key": has_key,
     }

@@ -35,7 +35,7 @@ def main():
     parser = argparse.ArgumentParser(description="Ingest MSMARCO-XI into ChromaDB")
     parser.add_argument("--limit", type=int, default=5000, help="Max passages to ingest (default: 5000)")
     parser.add_argument("--lang", type=str, default="english", help="MSMARCO-XI language split (default: english)")
-    parser.add_argument("--split", type=str, default="train", help="Dataset split (default: train)")
+    parser.add_argument("--split", type=str, default="validation", help="Dataset split (default: validation)")
     parser.add_argument(
         "--strategies",
         type=str,
