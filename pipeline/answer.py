@@ -64,7 +64,7 @@ def _call_llm(messages: list) -> Optional[str]:
       HHG_LLM_URL    — base URL (default: http://localhost:11434/v1)
       HHG_LLM_MODEL  — model name (default: llama3:8b)
       HHG_LLM_KEY    — API key (optional)
-      HHG_MAX_TOKENS — max output tokens (default: 150)
+      HHG_MAX_TOKENS — max output tokens (default: 500)
       HHG_TEMPERATURE— sampling temperature (default: 0.1)
     """
     base_url = os.getenv("HHG_LLM_URL", "http://localhost:11434/v1").rstrip("/")
@@ -76,11 +76,11 @@ def _call_llm(messages: list) -> Optional[str]:
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
 
-    # Default 150 tokens: enough for a grounded 80-word answer with citations.
+    # Default 500 tokens: enough for reasoning tokens + grounded answer with citations.
     payload = {
         "model": model,
         "messages": messages,
-        "max_tokens": int(os.getenv("HHG_MAX_TOKENS", "150")),
+        "max_tokens": int(os.getenv("HHG_MAX_TOKENS", "500")),
         "temperature": float(os.getenv("HHG_TEMPERATURE", "0.1")),
         "stream": False,
     }
