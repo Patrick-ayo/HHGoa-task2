@@ -49,6 +49,20 @@ STT_MAX_BYTES = 25 * 1024 * 1024  # 25 MB
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("HHG RAG API starting up…")
+    try:
+        from shared.embeddings import get_embedding_client
+        cli = get_embedding_client()
+        logger.info("Pre-warmed embedding client: %s", type(cli).__name__)
+
+        from pipeline.guardrails import _get_topic_centroid
+        _get_topic_centroid()
+        logger.info("Pre-computed topic centroid for guardrails.")
+
+        from pipeline.retriever import retrieve_context_string
+        retrieve_context_string("warmup", k=1)
+        logger.info("Pre-warmed VectorRAG and ChromaDB search.")
+    except Exception as e:
+        logger.warning("Startup pre-warming exception: %s", e)
     yield
     logger.info("HHG RAG API shutting down.")
 

@@ -59,15 +59,12 @@ class EmbeddingClient:
         model: Optional[str] = None,
         api_key: Optional[str] = None,
     ):
-        self.url = url or os.getenv(
-            "EMBEDDING_URL",
-            f"http://{os.getenv('LLM_HOST', 'localhost')}:11434/v1/embeddings",
-        )
+        self.url = url or os.getenv("EMBEDDING_URL", "").strip()
         self.model = model or os.getenv("EMBEDDING_MODEL", _DEFAULT_MODEL)
         self.api_key = api_key or os.getenv("EMBEDDING_API_KEY")
         self._dim: Optional[int] = None
         self._client = httpx.Client(
-            timeout=httpx.Timeout(connect=3.0, read=10.0, write=5.0, pool=3.0)
+            timeout=httpx.Timeout(connect=1.0, read=5.0, write=3.0, pool=2.0)
         )
 
     def get_sentence_embedding_dimension(self) -> int:
@@ -78,7 +75,7 @@ class EmbeddingClient:
         return self._dim
 
     def encode(self, texts: List[str], normalize_embeddings: bool = True) -> np.ndarray:
-        if not texts:
+        if not texts or not self.url:
             return np.array([], dtype="float32")
         all_vecs: list = []
         for i in range(0, len(texts), 64):
@@ -145,10 +142,11 @@ def get_embedding_client():
         return _embedding_client
 
     ep = _load_persisted_endpoint()
-    url = ep.get("url") or os.getenv("EMBEDDING_URL", "")
-    model = ep.get("model") or os.getenv("EMBEDDING_MODEL", "")
-    api_key = ep.get("api_key") or os.getenv("EMBEDDING_API_KEY", "")
+    url = (ep.get("url") or os.getenv("EMBEDDING_URL", "")).strip()
+    model = (ep.get("model") or os.getenv("EMBEDDING_MODEL", "")).strip()
+    api_key = (ep.get("api_key") or os.getenv("EMBEDDING_API_KEY", "")).strip()
 
+    # Only probe HTTP endpoint if EMBEDDING_URL is explicitly set in config
     if url and not _http_embed_down:
         try:
             client = EmbeddingClient(url=url, model=model or _DEFAULT_MODEL, api_key=api_key or None)

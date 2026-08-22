@@ -108,11 +108,14 @@ def _build_fastembed_client():
 
 
 def _build_custom_client():
+    url = os.environ.get("EMBEDDING_URL", "").strip()
+    if not url:
+        return None
     from shared.embeddings import EmbeddingClient, get_embedding_client
     client = get_embedding_client()
     if isinstance(client, EmbeddingClient):
         return client
-    raise RuntimeError("HTTP embedding lane unavailable")
+    return None
 
 
 def _encode_with_client(client: Any, texts: Sequence[str]) -> List[List[float]]:
