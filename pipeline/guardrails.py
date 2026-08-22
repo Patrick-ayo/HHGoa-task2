@@ -197,16 +197,27 @@ def check_groundedness(answer: str, retrieved_chunks: List[str]) -> GuardrailRes
 
     Returns GuardrailResult(passed=True) if grounded, False otherwise.
     """
-    if not answer or not retrieved_chunks:
+    if not retrieved_chunks:
         return GuardrailResult(
             passed=False,
             check="groundedness",
             score=0.0,
-            reason="The answer could not be grounded in any retrieved document. No context was available.",
+            reason="I couldn't find relevant information in the knowledge base for your question.",
+        )
+
+    if not answer:
+        return GuardrailResult(
+            passed=False,
+            check="groundedness",
+            score=0.0,
+            reason="The answer generation service returned an empty response. Please try again.",
         )
 
     # Check explicit "I don't know" / no-context responses — always pass
-    no_answer_phrases = ["i don't know", "i do not know", "no information", "cannot answer", "not found"]
+    no_answer_phrases = [
+        "i don't know", "i do not know", "no information", "cannot answer", "not found",
+        "don't have enough information", "do not have enough information", "insufficient context",
+    ]
     if any(p in answer.lower() for p in no_answer_phrases):
         return GuardrailResult(passed=True, check="groundedness", score=1.0)
 
