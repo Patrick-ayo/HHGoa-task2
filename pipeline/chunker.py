@@ -55,8 +55,13 @@ def _sentence_split(text: str) -> List[str]:
             nltk.data.find("tokenizers/punkt")
         except LookupError:
             nltk.download("punkt", quiet=True)
-        sentences = nltk.sent_tokenize(text)
-    except ImportError:
+        try:
+            sentences = nltk.sent_tokenize(text)
+        except LookupError:
+            # NLTK 3.9 may require the separate punkt_tab package.
+            nltk.download("punkt_tab", quiet=True)
+            sentences = nltk.sent_tokenize(text)
+    except (ImportError, LookupError):
         # Regex fallback — covers ., !, ? boundaries
         sentences = re.split(r"(?<=[.!?])\s+", text.strip())
     return [s.strip() for s in sentences if s.strip()]

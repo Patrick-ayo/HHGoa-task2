@@ -25,6 +25,7 @@ load_dotenv()
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from analytics.latency import LatencyTracker
@@ -72,7 +73,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
 
 # ---------------------------------------------------------------------------
 # Request / response models
@@ -162,3 +162,6 @@ async def latency_report(as_json: bool = Query(default=False)):
     if as_json:
         return _tracker.to_dict()
     return {"report": _tracker.report()}
+
+
+app.mount("/", StaticFiles(directory=Path(__file__).resolve().parent.parent / "static", html=True), name="workspace-ui")
