@@ -45,7 +45,7 @@ with urllib.request.urlopen(req) as r:
 print("\n--- 2. Testing Static Frontend Serving ---")
 with urllib.request.urlopen(f"{BASE_URL}/") as r:
     html = r.read().decode("utf-8")
-    assert "Odysseus AI | Voice RAG Workspace" in html or "app" in html, "index.html missing"
+    assert "Baroque AI | Voice RAG Workspace" in html or "app" in html, "index.html missing"
     print("  GET /               : PASS (HTML served)")
 
 with urllib.request.urlopen(f"{BASE_URL}/app.js?v=3") as r:

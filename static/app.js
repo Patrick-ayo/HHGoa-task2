@@ -32,7 +32,7 @@ function persistConversations() { store.set('conversations', state.conversations
 function ensureConversation() { return currentConversation() || newConversation(); }
 function icon(name) { return ({home:'⌂', chat:'◌', agents:'✦', research:'⌕', tools:'▣', console:'◈', tasks:'▤', library:'▥', skills:'◉', settings:'⚙'}[name] || '•'); }
 function shell() {
-  app.innerHTML = `<aside class="sidebar"><div class="brand"><span class="brand-mark">▲</span><span class="brand-text">Odysseus AI</span></div>
+  app.innerHTML = `<aside class="sidebar"><div class="brand"><span class="brand-mark">▲</span><span class="brand-text">Baroque AI</span></div>
     <div class="group"><div class="group-label">Workspace</div>${nav('chat','New Chat')}${nav('chats','Chats')}</div>
     <div class="group"><div class="group-label">Intelligence</div>${nav('agents','Agents')}${nav('research','Deep Research')}${nav('tools','Tools')}</div>
     <div class="group"><div class="group-label">Operations</div>${nav('console','Console')}${nav('tasks','Tasks')}${nav('library','Library')}${nav('skills','Skills')}</div>
